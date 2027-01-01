@@ -6,6 +6,8 @@ library;
 import 'dart:convert' show utf8;
 import 'dart:math' show max, min;
 
+import 'package:characters/characters.dart';
+
 import 'src/patterns.dart' as patterns;
 
 export 'src/patterns.dart' show mecpVersion;
@@ -310,6 +312,62 @@ class Message {
       return null;
     }
   }
+
+  /// This message with [freetextTail] cut to fit in [bufferSize] UTF-8 bytes, the
+  /// truncation MECP v1.6.0 §6.1 Encoders allows. The cut falls after the last
+  /// whole word that fits, so a number isn't shortened into another value such as
+  /// `12pax`, or between grapheme clusters when no whole word fits. Whitespace
+  /// before the cut is dropped. The message itself when it already fits.
+  ///
+  /// Throws the [EncodeException] that [encode] throws for a failure other than
+  /// [EncodeFailure.tooLong], or for the message without [freetextTail] when even
+  /// that is too long. Throws a [RangeError] unless [bufferSize] is from 1 to
+  /// [maxBytes].
+  Message truncateFreetext([int bufferSize = maxBytes]) {
+    try {
+      encode(bufferSize);
+      return this;
+    } on EncodeException catch (exception) {
+      if (exception.failure != EncodeFailure.tooLong || freetextTail == null) rethrow;
+    }
+    final clusters = freetextTail!.characters;
+    Message withClusters(int count) => _withFreetextTail(clusters.take(count).string);
+    withClusters(0).encode(bufferSize);
+    var fits = 0;
+    var tooLong = clusters.length;
+    while (tooLong - fits > 1) {
+      final middle = (fits + tooLong) ~/ 2;
+      if (withClusters(middle).tryEncode(bufferSize) == null) {
+        tooLong = middle;
+      } else {
+        fits = middle;
+      }
+    }
+    bool isWhitespace(String cluster) => _whitespace.hasMatch(cluster);
+    final kept = clusters.take(fits).toList();
+    if (!isWhitespace(clusters.elementAt(fits))) {
+      final wordStart = kept.lastIndexWhere(isWhitespace) + 1;
+      if (wordStart > 0) kept.removeRange(wordStart, kept.length);
+    }
+    while (kept.isNotEmpty && isWhitespace(kept.last)) {
+      kept.removeLast();
+    }
+    return _withFreetextTail(kept.join());
+  }
+
+  Message _withFreetextTail(String tail) => Message(
+        severity: severity,
+        codes: codes,
+        appDesignator: appDesignator,
+        gps: gps,
+        timestamp: timestamp,
+        language: language,
+        callsign: callsign,
+        reference: reference,
+        pax: pax,
+        duration: duration,
+        freetextTail: tail.isEmpty ? null : tail,
+      );
 
   /// Every field but [codes]: records compare and hash structurally, lists don't.
   Object get _fields => (
