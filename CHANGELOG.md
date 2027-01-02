@@ -5,6 +5,7 @@
 - `Message.tryParse` decodes a message with a million codes instead of throwing `StackOverflowError`.
 - `Message.tryParse` takes linear time on a long run of whitespace inside a message, not quadratic.
 - `Message.encode` throws for any code that isn't a capital letter and two digits, not only the first. It sent `['A00', 'B']` as `MECP/0/A00 B`, with `B` as freetext.
+- `Message.truncateFreetext` cuts `freetextTail` after the last whole word that fits the buffer size, or between grapheme clusters when no whole word fits. It adds a dependency on `characters`.
 
 ## 0.1.0
 

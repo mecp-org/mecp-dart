@@ -238,6 +238,38 @@ void main() {
     });
   });
 
+  group('truncateFreetext', () {
+    mecp.Message withTail(String tail) =>
+        mecp.Message(severity: mecp.Severity.routine, codes: const ['T05'], freetextTail: tail);
+    test('keeps a message that fits', () {
+      final message = withTail('ab');
+      expect(message.truncateFreetext(), same(message));
+    });
+    test('keeps the most of the tail that fits', () {
+      final truncated = withTail('x' * 300).truncateFreetext();
+      expect(truncated.freetextTail, 'x' * 189);
+      expect(truncated.encode(), hasLength(200));
+    });
+    test('cuts the tail between grapheme clusters', () {
+      expect(withTail('ab\u{1F1E8}\u{1F1E6}').truncateFreetext(17).freetextTail, 'ab');
+      expect(withTail('ab\u{1F469}\u200D\u{1F467}').truncateFreetext(20).freetextTail, 'ab');
+    });
+    test('cuts back to the last whitespace', () {
+      expect(withTail('bring 12paxton').truncateFreetext(22).freetextTail, 'bring');
+    });
+    test('drops whitespace before the cut', () {
+      expect(withTail('ab cd').truncateFreetext(14).freetextTail, 'ab');
+    });
+    test('throws when the message is too long without its tail', () {
+      expect(() => withTail('ab').truncateFreetext(9),
+          throwsEncodeFailure(mecp.EncodeFailure.tooLong));
+    });
+    test('throws for a failure other than the length', () {
+      expect(() => withTail('a\nb${'x' * 300}').truncateFreetext(),
+          throwsEncodeFailure(mecp.EncodeFailure.forbiddenCharacter));
+    });
+  });
+
   test('decodes severity digits 0 to 3 as MAYDAY to ROUTINE', () {
     expect(
         [for (final digit in '0123'.split('')) mecp.Message.tryParse('MECP/$digit/T05')!.severity],
